@@ -26,6 +26,9 @@ export default function StudentPoll() {
     return key;
   };
 
+  const getVoteStorageKey = (pollCode, sessionVersion) =>
+    `voted_${String(pollCode || '').toUpperCase()}_v${sessionVersion || 1}`;
+
   useEffect(() => {
     const fetchPoll = async () => {
       try {
@@ -33,8 +36,8 @@ export default function StudentPoll() {
         if (data.success) {
           setPoll(data.poll);
           
-          // Check if already voted via localStorage key or backend validation
-          const votedStore = localStorage.getItem(`voted_${code}`);
+          // Check if already voted in the current poll session
+          const votedStore = localStorage.getItem(getVoteStorageKey(data.poll.code || code, data.poll.sessionVersion));
           if (votedStore === 'true') {
             setHasVoted(true);
           }
@@ -93,13 +96,13 @@ export default function StudentPoll() {
 
       if (data.success) {
         setHasVoted(true);
-        localStorage.setItem(`voted_${code}`, 'true');
+        localStorage.setItem(getVoteStorageKey(poll.code || code, poll.sessionVersion), 'true');
         toast.success('Votes submitted successfully!');
       }
     } catch (err) {
       if (err.response?.status === 400 && err.response?.data?.message.includes('already voted')) {
         setHasVoted(true);
-        localStorage.setItem(`voted_${code}`, 'true');
+        localStorage.setItem(getVoteStorageKey(poll.code || code, poll.sessionVersion), 'true');
         toast.error('You have already voted in this poll.');
       } else {
         toast.error('Failed to submit votes');

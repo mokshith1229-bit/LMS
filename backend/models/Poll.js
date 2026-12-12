@@ -21,6 +21,7 @@ const pollSchema = new mongoose.Schema({
   revealDelayMinutes: { type: Number, default: 0 }, // in minutes
   revealResults: { type: Boolean, default: false }, // flipped true after timer expires
   startedAt: { type: Date, default: null }, // set when poll starts in presentation mode
+  sessionVersion: { type: Number, default: 1 }, // incremented when reopened with the same QR
   responses: [
     {
       userKey: { type: String, required: true },

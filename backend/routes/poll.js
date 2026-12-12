@@ -287,6 +287,55 @@ router.post('/activate/:id', protect, async (req, res) => {
   }
 });
 
+// @route   POST /api/poll/reactivate/:id
+// @desc    Reopen an expired/inactive poll freshly with the same QR code,
+//          deleting all previous responses so new responses start clean.
+// @access  Private
+router.post('/reactivate/:id', protect, async (req, res) => {
+  try {
+    const poll = await Poll.findById(req.params.id);
+    if (!poll) {
+      return res.status(404).json({ success: false, message: 'Poll not found' });
+    }
+
+    const isAdmin = req.user.role === 'admin';
+    const isCreator = poll.creator && poll.creator.toString() === req.user._id.toString();
+    if (!isAdmin && !isCreator) {
+      return res.status(403).json({ success: false, message: 'Not authorized to activate this poll' });
+    }
+
+    // Keep the exact same poll.code (same QR), wipe previous responses, and reset session state
+    poll.isActive = true;
+    poll.responses = [];
+    poll.expiresAt = new Date(Date.now() + EXPIRATION_TIME);
+    poll.startedAt = null;
+    poll.revealResults = false;
+    poll.sessionVersion = (poll.sessionVersion || 1) + 1;
+
+    await poll.save();
+
+    const results = poll.questions.map((q) =>
+      q.options.map((opt) => ({ name: opt, value: 0 }))
+    );
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`poll_admin_${poll.code}`).emit('poll_response_count', { count: 0 });
+      io.to(`poll_admin_${poll.code}`).emit('poll_update', results);
+    }
+
+    res.json({
+      success: true,
+      poll: { ...poll._doc, isExpired: false },
+      results,
+      message: 'Poll reopened freshly with the same QR code'
+    });
+  } catch (err) {
+    console.error('[reactivate poll]', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
 // @route   POST /api/poll/start-timer/:id
 // @desc    Start the reveal countdown for a delayed-mode poll.
 //          After revealDelay minutes, sets revealResults=true and emits poll_reveal.

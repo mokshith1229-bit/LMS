@@ -30,6 +30,7 @@ export default function LivePoll() {
   const [responseCount, setResponseCount] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0); // seconds
+  const [reactivatingPollId, setReactivatingPollId] = useState(null);
 
   // Import poll questions state
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -88,10 +89,42 @@ export default function LivePoll() {
       if (data.success) {
         setActivePoll({ ...data.poll, isExpired: poll.isExpired });
         setChartData(data.results);
+        setRevealResults(Boolean(data.poll.revealResults));
+        setResponseCount(data.poll.responses?.length || 0);
+        setTimerRunning(false);
+        setTimeLeft(0);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not load poll');
+    }
+  };
+
+  const handleReactivatePoll = async (poll) => {
+    if (!poll?._id) return;
+    const confirmed = window.confirm(
+      `Activate "${poll.title || 'Untitled Poll'}" (${poll.code})? Previous responses will be deleted and the poll will reopen freshly with the same QR code.`
+    );
+    if (!confirmed) return;
+
+    setReactivatingPollId(poll._id);
+    try {
+      const { data } = await api.post(`/poll/reactivate/${poll._id}`);
+      if (data.success) {
+        setActivePoll({ ...data.poll, isExpired: false });
+        setChartData(data.results || []);
+        setRevealResults(false);
+        setResponseCount(0);
+        setTimerRunning(false);
+        setTimeLeft(0);
+        toast.success(`Poll activated freshly with QR code ${data.poll.code}!`);
+        fetchHistory();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to activate poll');
+    } finally {
+      setReactivatingPollId(null);
     }
   };
 
@@ -787,6 +820,23 @@ export default function LivePoll() {
                   <div style={{ marginTop: '2rem', padding: '2rem', background: 'rgba(239,68,68,0.05)', borderRadius: '12px', border: '1px dashed #ef4444' }}>
                     <p style={{ color: '#ef4444', fontSize: '1.1rem', fontWeight: 'bold' }}>This poll has expired.</p>
                     <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: '0.5rem' }}>It is no longer accepting new responses, but you can still view the results and download the report.</p>
+                    <button
+                      className="btn"
+                      style={{
+                        marginTop: '1.25rem',
+                        background: '#f59e0b',
+                        color: 'white',
+                        border: 'none',
+                        fontWeight: 700,
+                        padding: '8px 18px',
+                        cursor: reactivatingPollId === activePoll._id ? 'wait' : 'pointer',
+                        opacity: reactivatingPollId === activePoll._id ? 0.7 : 1
+                      }}
+                      onClick={() => handleReactivatePoll(activePoll)}
+                      disabled={reactivatingPollId === activePoll._id}
+                    >
+                      {reactivatingPollId === activePoll._id ? 'Activating...' : 'Activate Poll (Same QR)'}
+                    </button>
                   </div>
                 )}
                 
@@ -966,10 +1016,29 @@ export default function LivePoll() {
                               {poll.isExpired ? 'Expired' : 'Active'}
                             </span>
                           </td>
-                          <td style={{ padding: '1rem', display: 'flex', gap: '8px' }}>
+                          <td style={{ padding: '1rem', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                             <button className="btn btn-primary" style={{ padding: '4px 12px', fontSize: '0.8rem' }} onClick={() => viewPoll(poll)}>
                               View Results &amp; QR
                             </button>
+                            {(poll.isExpired || !poll.isActive) && (
+                              <button
+                                className="btn"
+                                style={{
+                                  padding: '4px 12px',
+                                  fontSize: '0.8rem',
+                                  background: '#f59e0b',
+                                  color: 'white',
+                                  border: 'none',
+                                  cursor: reactivatingPollId === poll._id ? 'wait' : 'pointer',
+                                  opacity: reactivatingPollId === poll._id ? 0.7 : 1
+                                }}
+                                onClick={() => handleReactivatePoll(poll)}
+                                disabled={reactivatingPollId === poll._id}
+                                title="Delete previous responses and reopen freshly with the same QR code"
+                              >
+                                {reactivatingPollId === poll._id ? 'Activating...' : 'Activate'}
+                              </button>
+                            )}
                             <button className="btn" style={{ padding: '4px 12px', fontSize: '0.8rem', background: '#8b5cf6', color: 'white', border: 'none' }} onClick={() => handleDuplicatePoll(poll)}>
                               Duplicate
                             </button>
